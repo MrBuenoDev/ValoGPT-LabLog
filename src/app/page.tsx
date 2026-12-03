@@ -1,101 +1,237 @@
-import Image from "next/image";
+"use client";
+
+import { useMemo, useState } from "react";
+import {
+  FlaskConical,
+  ScrollText,
+  FileEdit,
+  ShieldCheck,
+  Play,
+  Loader2,
+  AlertTriangle,
+  Sparkles,
+  Lock,
+} from "lucide-react";
+import UploadPanel, { type PanelSource } from "@/components/UploadPanel";
+import ResultsDashboard from "@/components/ResultsDashboard";
+import { redactPersonalInfo } from "@/lib/redactor";
+import { SAMPLE_RUBRIC, SAMPLE_DRAFT } from "@/lib/sampleData";
+import type { AuditResponse } from "@/types/audit";
+
+const AUDIT_STAGES = [
+  "Extracting text...",
+  "Mapping rubric criteria...",
+  "Generating actionable fixes...",
+];
 
 export default function Home() {
-  return (
-    <div className="grid grid-rows-[20px_1fr_20px] items-center justify-items-center min-h-screen p-8 pb-20 gap-16 sm:p-20 font-[family-name:var(--font-geist-sans)]">
-      <main className="flex flex-col gap-8 row-start-2 items-center sm:items-start">
-        <Image
-          className="dark:invert"
-          src="https://nextjs.org/icons/next.svg"
-          alt="Next.js logo"
-          width={180}
-          height={38}
-          priority
-        />
-        <ol className="list-inside list-decimal text-sm text-center sm:text-left font-[family-name:var(--font-geist-mono)]">
-          <li className="mb-2">
-            Get started by editing{" "}
-            <code className="bg-black/[.05] dark:bg-white/[.06] px-1 py-0.5 rounded font-semibold">
-              src/app/page.tsx
-            </code>
-            .
-          </li>
-          <li>Save and see your changes instantly.</li>
-        </ol>
+  const [rubric, setRubric] = useState<PanelSource | null>(null);
+  const [draft, setDraft] = useState<PanelSource | null>(null);
+  const [redactOn, setRedactOn] = useState(true);
+  const [status, setStatus] = useState<"idle" | "running" | "done" | "error">("idle");
+  const [stage, setStage] = useState(0);
+  const [audit, setAudit] = useState<AuditResponse | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [redactedCount, setRedactedCount] = useState(0);
 
-        <div className="flex gap-4 items-center flex-col sm:flex-row">
-          <a
-            className="rounded-full border border-solid border-transparent transition-colors flex items-center justify-center bg-foreground text-background gap-2 hover:bg-[#383838] dark:hover:bg-[#ccc] text-sm sm:text-base h-10 sm:h-12 px-4 sm:px-5"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert"
-              src="https://nextjs.org/icons/vercel.svg"
-              alt="Vercel logomark"
-              width={20}
-              height={20}
-            />
-            Deploy now
-          </a>
-          <a
-            className="rounded-full border border-solid border-black/[.08] dark:border-white/[.145] transition-colors flex items-center justify-center hover:bg-[#f2f2f2] dark:hover:bg-[#1a1a1a] hover:border-transparent text-sm sm:text-base h-10 sm:h-12 px-4 sm:px-5 sm:min-w-44"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Read our docs
-          </a>
+  const canRun = Boolean(rubric?.text.trim() && draft?.text.trim() && status !== "running");
+
+  function loadSample() {
+    setRubric({ text: SAMPLE_RUBRIC, fileName: "sample-rubric.txt" });
+    setDraft({ text: SAMPLE_DRAFT, fileName: "sample-draft.txt" });
+    setAudit(null);
+    setStatus("idle");
+    setError(null);
+    setRedactedCount(0);
+  }
+
+  async function runAudit() {
+    if (!rubric?.text.trim() || !draft?.text.trim()) return;
+    setStatus("running");
+    setError(null);
+    setAudit(null);
+    setStage(0);
+
+    const stageTimer = setInterval(() => {
+      setStage((s) => Math.min(s + 1, AUDIT_STAGES.length - 1));
+    }, 2500);
+
+    try {
+      let draftText = draft.text;
+      let count = 0;
+      if (redactOn) {
+        const result = redactPersonalInfo(draftText);
+        draftText = result.text;
+        count = result.count;
+      }
+      setRedactedCount(count);
+
+      const res = await fetch("/api/audit", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          rubric: { text: rubric.text, fileName: rubric.fileName },
+          draft: { text: draftText, fileName: draft.fileName },
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Audit failed.");
+      setAudit(data as AuditResponse);
+      setStatus("done");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Audit failed.");
+      setStatus("error");
+    } finally {
+      clearInterval(stageTimer);
+    }
+  }
+
+  const badge = useMemo(
+    () => (
+      <span className="rounded-full border border-[#E2E8F0] bg-white px-3 py-1 text-xs font-medium text-[#475569]">
+        Pre-Flight Rubric Auditor
+      </span>
+    ),
+    []
+  );
+
+  return (
+    <div className="min-h-screen bg-[#F8FAFC]">
+      {/* Header */}
+      <header className="border-b border-[#E2E8F0] bg-white">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-6 py-4">
+          <div className="flex items-center gap-3">
+            <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-[#4F46E5]">
+              <FlaskConical className="h-5 w-5 text-white" />
+            </span>
+            <span className="text-lg font-bold tracking-tight text-[#0F172A]">LabLog</span>
+            {badge}
+          </div>
+          <button type="button" onClick={loadSample} className="btn-secondary">
+            <Sparkles className="h-4 w-4" />
+            Load Sample Report &amp; Rubric
+          </button>
         </div>
+      </header>
+
+      <main className="mx-auto max-w-6xl px-6 py-8">
+        {/* Trust banner */}
+        <div className="mb-6 flex items-center gap-2 rounded-lg border border-[#E2E8F0] bg-white px-4 py-3 text-sm text-[#475569]">
+          <ShieldCheck className="h-4 w-4 shrink-0 text-[#4F46E5]" />
+          In-memory analysis only — your assignment draft and rubric are never stored on our servers.
+        </div>
+
+        <div className="mb-8">
+          <h1 className="text-2xl font-bold tracking-tight text-[#0F172A]">
+            Check your lab report before you submit
+          </h1>
+          <p className="mt-1 text-[#475569]">
+            Upload your marking rubric and your draft — get a criterion-by-criterion readiness audit in seconds.
+          </p>
+        </div>
+
+        {/* Two-column workspace */}
+        <div className="grid gap-6 lg:grid-cols-2">
+          <UploadPanel
+            title="Assignment Rubric"
+            description="The marking scheme from your lecturer."
+            source={rubric}
+            onSource={(s) => {
+              setRubric(s);
+              setAudit(null);
+              setStatus("idle");
+            }}
+          />
+          <UploadPanel
+            title="Student Draft"
+            description="Your lab report draft, ready for review."
+            source={draft}
+            onSource={(s) => {
+              setDraft(s);
+              setAudit(null);
+              setStatus("idle");
+            }}
+            extra={
+              <label className="mt-4 flex cursor-pointer items-center justify-between rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-4 py-3">
+                <span className="flex items-center gap-2 text-sm font-medium text-[#0F172A]">
+                  <Lock className="h-4 w-4 text-[#4F46E5]" />
+                  Auto-Redact Personal Info
+                </span>
+                <span className="flex items-center gap-2">
+                  {redactOn && redactedCount > 0 && (
+                    <span className="text-xs text-[#475569]">
+                      {redactedCount} item{redactedCount === 1 ? "" : "s"} redacted
+                    </span>
+                  )}
+                  <span
+                    className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors ${
+                      redactOn ? "bg-[#4F46E5]" : "bg-[#CBD5E1]"
+                    }`}
+                  >
+                    <span
+                      className={`inline-block h-3.5 w-3.5 rounded-full bg-white transition-transform ${
+                        redactOn ? "translate-x-[18px]" : "translate-x-[3px]"
+                      }`}
+                    />
+                  </span>
+                  <input
+                    type="checkbox"
+                    className="hidden"
+                    checked={redactOn}
+                    onChange={(e) => setRedactOn(e.target.checked)}
+                  />
+                </span>
+              </label>
+            }
+          />
+        </div>
+
+        {/* CTA */}
+        <button
+          type="button"
+          onClick={runAudit}
+          disabled={!canRun}
+          className="btn-primary mt-6 w-full py-3 text-base"
+        >
+          {status === "running" ? (
+            <>
+              <Loader2 className="h-5 w-5 animate-spin" />
+              {AUDIT_STAGES[stage]}
+            </>
+          ) : (
+            <>
+              <Play className="h-5 w-5" />
+              Run Pre-Flight Audit
+            </>
+          )}
+        </button>
+
+        {!rubric?.text.trim() || !draft?.text.trim() ? (
+          <p className="mt-3 text-center text-sm text-[#94A3B8]">
+            Add both a rubric and a draft to enable the audit.
+          </p>
+        ) : null}
+
+        {error && (
+          <div className="mt-6 flex items-start gap-2 rounded-lg border border-[#FECACA] bg-[#FEF2F2] px-4 py-3 text-sm text-[#B91C1C]">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+            {error}
+          </div>
+        )}
+
+        {/* Results */}
+        {audit && (
+          <div className="mt-8">
+            <ResultsDashboard audit={audit} />
+          </div>
+        )}
+
+        <footer className="mt-12 flex items-center justify-center gap-2 text-xs text-[#94A3B8]">
+          <ScrollText className="h-3.5 w-3.5" />
+          <FileEdit className="h-3.5 w-3.5" />
+          LabLog · Built for the ILMU Hackathon · No accounts, no storage, no tracking
+        </footer>
       </main>
-      <footer className="row-start-3 flex gap-6 flex-wrap items-center justify-center">
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="https://nextjs.org/icons/file.svg"
-            alt="File icon"
-            width={16}
-            height={16}
-          />
-          Learn
-        </a>
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="https://nextjs.org/icons/window.svg"
-            alt="Window icon"
-            width={16}
-            height={16}
-          />
-          Examples
-        </a>
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://nextjs.org?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="https://nextjs.org/icons/globe.svg"
-            alt="Globe icon"
-            width={16}
-            height={16}
-          />
-          Go to nextjs.org →
-        </a>
-      </footer>
     </div>
   );
 }

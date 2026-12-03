@@ -1,36 +1,33 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# LabLog — Pre-Flight Rubric Auditor
 
-## Getting Started
+Automated Lab Report & Rubric Pre-Flight Checker for university students. Built for the ILMU Hackathon.
 
-First, run the development server:
+## Features
+- Upload (drag & drop) or paste a **marking rubric** and your **lab report draft** — `.pdf`, `.docx`, `.txt`, `.md` supported (`mammoth` for DOCX, `pdf-parse` for PDF).
+- **Pre-Flight Audit** via the ILMU API (`/api/audit`): readiness score 0–100, verdict, estimated marks, criterion-by-criterion breakdown with evidence quotes, gap analysis and actionable fixes, plus a formatting checklist.
+- **Client-side Privacy Redactor** (ON by default): masks Malaysian IC numbers, matric numbers, emails and phone numbers with `[REDACTED]` before anything leaves the browser.
+- **Zero-login, zero-storage**: all processing is ephemeral and in-memory — no database, no accounts.
+- One-click **"Load Sample Report & Rubric"** for instant demo.
 
+## Getting started
 ```bash
+npm install
+cp .env.example .env.local   # fill in your ILMU credentials
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
+Open http://localhost:3000, click **Load Sample Report & Rubric**, then **Run Pre-Flight Audit**.
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+## Environment variables
+| Variable | Purpose |
+|---|---|
+| `ILMU_BASE_URL` | Base URL of the ILMU OpenAI-compatible API |
+| `ILMU_API_KEY` | ILMU API key (required) |
+| `ILMU_MODEL` | Model name (default `ilmu-mini-v3.3`) |
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
-
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
-
-## Learn More
-
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+## Architecture
+- `src/app/page.tsx` — main workspace (2-column uploader + audit CTA)
+- `src/app/api/audit/route.ts` — ILMU chat completion with strict JSON schema + fence-stripping fallback parsing
+- `src/app/api/extract/route.ts` — ephemeral PDF/DOCX text extraction for UI preview
+- `src/lib/redactor.ts` — client-side PII masking
+- `src/lib/extractor.ts` — server-side document extraction
+- `src/types/audit.ts` — shared `AuditResponse` schema
