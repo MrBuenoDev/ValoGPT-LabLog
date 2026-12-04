@@ -74,8 +74,24 @@ export default function Home() {
           draft: { text: draftText, fileName: draft.fileName },
         }),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Audit failed.");
+      // The API always returns JSON, but a crashed/mis-built server can return
+      // an HTML error page — parse defensively so we show a useful message.
+      const raw = await res.text();
+      let data: unknown;
+      try {
+        data = JSON.parse(raw);
+      } catch {
+        throw new Error(
+          `Server error (HTTP ${res.status}). The audit API did not return JSON — is the server running a valid build?`
+        );
+      }
+      if (!res.ok) {
+        const errMsg =
+          typeof data === "object" && data !== null && "error" in data
+            ? String((data as { error: unknown }).error)
+            : `Audit failed (HTTP ${res.status}).`;
+        throw new Error(errMsg);
+      }
       setAudit(data as AuditResponse);
       setStatus("done");
     } catch (err) {

@@ -1,0 +1,13 @@
+services:
+  lablog:
+    build: .
+    image: lablog:latest
+    ports:
+      - "3000:3000"
+    environment:
+      # These override any values baked into the image. Set them in a .env file
+      # next to this compose file, or export them in your shell before running.
+      ILMU_BASE_URL: ${ILMU_BASE_URL:-https://api.ilmu.ai/v1}
+      ILMU_API_KEY: ${ILMU_API_KEY:?Set ILMU_API_KEY in .env or your shell}
+      ILMU_MODEL: ${ILMU_MODEL:-ilmu-mini-v3.3}
+    restart: unless-stopped

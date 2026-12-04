@@ -31,3 +31,24 @@ Open http://localhost:3000, click **Load Sample Report & Rubric**, then **Run Pr
 - `src/lib/redactor.ts` — client-side PII masking
 - `src/lib/extractor.ts` — server-side document extraction
 - `src/types/audit.ts` — shared `AuditResponse` schema
+
+## Docker deployment
+The image uses Next.js `output: "standalone"` for a small production footprint.
+
+```bash
+# Build
+docker build -t lablog:latest .
+
+# Run (pass the key at runtime — never bake it into the image)
+docker run -d -p 3000:3000 \
+  -e ILMU_API_KEY=your-key-here \
+  -e ILMU_BASE_URL=https://api.ilmu.ai/v1 \
+  -e ILMU_MODEL=ilmu-glm-5.3 \
+  lablog:latest
+```
+
+Or with Docker Compose — put `ILMU_API_KEY=...` in a `.env` file next to `compose.yaml`, then:
+```bash
+docker compose up -d --build
+```
+The app will be at http://localhost:3000.

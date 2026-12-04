@@ -14,6 +14,15 @@ interface AuditRequest {
   draft?: { text?: string; fileName?: string; fileData?: string };
 }
 
+const DEFAULT_BASE_URL = "https://api.ilmu.ai/v1";
+// The ILMUcode sandbox injects ILMU_BASE_URL=https://ilmu.invalid as a placeholder;
+// it must not win over the app's own .env.local value.
+function resolveBaseUrl(): string | undefined {
+  const url = process.env.ILMU_BASE_URL;
+  if (!url || url.includes("ilmu.invalid")) return undefined;
+  return url;
+}
+
 function client(): OpenAI {
   const apiKey = process.env.ILMU_API_KEY;
   if (!apiKey) {
@@ -22,7 +31,7 @@ function client(): OpenAI {
     );
   }
   return new OpenAI({
-    baseURL: process.env.ILMU_BASE_URL,
+    baseURL: resolveBaseUrl() ?? DEFAULT_BASE_URL,
     apiKey,
   });
 }
