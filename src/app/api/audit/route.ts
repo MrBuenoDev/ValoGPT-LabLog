@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import OpenAI from "openai";
 import { extractText, typeFromName, type ExtractResult } from "@/lib/extractor";
-import type { AuditResponse } from "@/types/audit";
+import type { AuditResponse, CriterionResult } from "@/types/audit";
 
 export const runtime = "nodejs";
 export const maxDuration = 120;
@@ -59,17 +59,104 @@ function parseJsonLoose(raw: string): unknown {
   }
 }
 
-function isAuditResponse(value: unknown): value is AuditResponse {
-  if (typeof value !== "object" || value === null) return false;
+const VALID_VERDICTS = ["Needs Revision", "Submission Ready", "Distinction Standard"] as const;
+
+/** Maps a raw readiness score to the canonical verdict label. */
+function verdictFromScore(score: number): AuditResponse["verdictLabel"] {
+  if (score >= 90) return "Distinction Standard";
+  if (score >= 70) return "Submission Ready";
+  return "Needs Revision";
+}
+
+/**
+ * LLMs frequently return near-miss fields (numeric marks instead of
+ * "4 / 20 marks", off-enum verdict labels, missing arrays). Coerce the
+ * parsed object into a valid AuditResponse instead of rejecting it.
+ */
+function normalizeAuditResponse(value: unknown): AuditResponse | null {
+  if (typeof value !== "object" || value === null) return null;
   const v = value as Record<string, unknown>;
-  return (
-    typeof v.readinessScore === "number" &&
-    typeof v.verdictLabel === "string" &&
-    typeof v.totalEstimatedMarks === "string" &&
-    typeof v.executiveSummary === "string" &&
-    Array.isArray(v.criteriaBreakdown) &&
-    Array.isArray(v.formattingChecklist)
+
+  const readinessScore = Math.max(
+    0,
+    Math.min(100, Math.round(Number(v.readinessScore) || 0))
   );
+
+  const verdictLabel = VALID_VERDICTS.includes(v.verdictLabel as never)
+    ? (v.verdictLabel as AuditResponse["verdictLabel"])
+    : verdictFromScore(readinessScore);
+
+  // totalEstimatedMarks: accept "26 / 40 marks", "26/40", numbers, or sums
+  let totalEstimatedMarks = String(v.totalEstimatedMarks ?? "").trim();
+  if (!/marks/i.test(totalEstimatedMarks)) {
+    if (/^\d+\s*\/\s*\d+$/.test(totalEstimatedMarks)) {
+      totalEstimatedMarks = `${totalEstimatedMarks.replace(/\s+/g, " ")} marks`;
+    } else {
+      // Sum estimated/max marks from the breakdown as a fallback
+      let sumEst = 0;
+      let sumMax = 0;
+      let hasMarks = false;
+      if (Array.isArray(v.criteriaBreakdown)) {
+        for (const c of v.criteriaBreakdown as Record<string, unknown>[]) {
+          const max = Number(c?.maxMarks);
+          const est = Number(c?.estimatedMarks);
+          if (Number.isFinite(max) && max > 0) {
+            hasMarks = true;
+            sumMax += max;
+            if (Number.isFinite(est)) sumEst += Math.min(est, max);
+          }
+        }
+      }
+      totalEstimatedMarks = hasMarks
+        ? `${sumEst} / ${sumMax} marks`
+        : "Marks not specified in rubric";
+    }
+  }
+
+  const criteriaBreakdown = Array.isArray(v.criteriaBreakdown)
+    ? (v.criteriaBreakdown as Record<string, unknown>[]).map((c, i) => {
+        const status = ["passed", "partial", "missing"].includes(String(c?.status))
+          ? (c!.status as CriterionResult["status"])
+          : "missing";
+        const maxMarks = Number.isFinite(Number(c?.maxMarks)) && c?.maxMarks !== null
+          ? Number(c?.maxMarks)
+          : null;
+        const rawEst = Number(c?.estimatedMarks);
+        const estimatedMarks =
+          Number.isFinite(rawEst) && c?.estimatedMarks !== null
+            ? maxMarks !== null
+              ? Math.min(Math.max(0, Math.round(rawEst)), maxMarks)
+              : Math.round(rawEst)
+            : null;
+        return {
+          id: String(c?.id ?? `c${i + 1}`),
+          criterion: String(c?.criterion ?? `Criterion ${i + 1}`),
+          maxMarks,
+          estimatedMarks,
+          status,
+          evidenceQuote: String(c?.evidenceQuote ?? ""),
+          gapAnalysis: String(c?.gapAnalysis ?? ""),
+          actionableFix: String(c?.actionableFix ?? ""),
+        } satisfies CriterionResult;
+      })
+    : [];
+
+  const formattingChecklist = Array.isArray(v.formattingChecklist)
+    ? (v.formattingChecklist as Record<string, unknown>[]).map((f) => ({
+        item: String(f?.item ?? "Check"),
+        passed: Boolean(f?.passed),
+        note: String(f?.note ?? ""),
+      }))
+    : [];
+
+  return {
+    readinessScore,
+    verdictLabel,
+    totalEstimatedMarks,
+    executiveSummary: String(v.executiveSummary ?? ""),
+    criteriaBreakdown,
+    formattingChecklist,
+  };
 }
 
 async function resolveText(
@@ -179,18 +266,16 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    if (!isAuditResponse(parsed)) {
+    // Repair near-miss responses instead of rejecting them outright
+    const normalized = normalizeAuditResponse(parsed);
+    if (!normalized) {
       return NextResponse.json(
         { error: "The AI audit response did not match the expected schema. Please try again." },
         { status: 502 }
       );
     }
 
-    // Clamp readiness score defensively
-    parsed.readinessScore = Math.max(0, Math.min(100, Math.round(parsed.readinessScore)));
-
-    return NextResponse.json(parsed satisfies AuditResponse);
-  } catch (err) {
+    return NextResponse.json(normalized satisfies AuditResponse);  } catch (err) {
     const message =
       err instanceof Error ? err.message : "Unknown error contacting the AI service.";
     return NextResponse.json({ error: `Audit failed: ${message}` }, { status: 502 });
