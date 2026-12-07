@@ -63,3 +63,18 @@ src/
 │   └── sampleData.ts             # Built-in 40-mark SE Lab Report rubric & draft
 └── types/
     └── audit.ts                  # Strict TypeScript interfaces for AuditResponse
+---
+
+## 👥 Team
+
+**Team Syntax & Solusi** — built for ILMUcode: Jom Bina Hackathon.
+
+| Member | Role | Contribution |
+|---|---|---|
+| **Fernandez Rugu** | Team Lead & Full-Stack Developer | Product vision, audit API with ILMU integration, strict JSON schema design, deployment (Vercel + Docker) |
+| **Annie Juliah** | AI & Quality Engineer | Prompt engineering for rubric analysis, LLM response normalization, privacy redactor, testing |
+| **Daniel Naseem Iman bin Zamizan** | Research & Architecture Lead | System architecture design, rubric research & sample data, technical documentation, demo preparation |
+
+---
+
+*LabLog · No accounts, no storage, no tracking.*
