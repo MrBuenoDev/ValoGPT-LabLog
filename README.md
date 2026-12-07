@@ -63,6 +63,8 @@ src/
 │   └── sampleData.ts             # Built-in 40-mark SE Lab Report rubric & draft
 └── types/
     └── audit.ts                  # Strict TypeScript interfaces for AuditResponse
+```
+
 ---
 
 ## 👥 Team
