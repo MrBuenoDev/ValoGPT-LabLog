@@ -69,7 +69,7 @@ src/
 
 ## 👥 Team
 
-**Team Syntax & Solusi** — built for ILMUcode: Jom Bina Hackathon.
+**Team ValoGPT** — built for ILMUcode: Jom Bina Hackathon.
 
 | Member | Role | Contribution |
 |---|---|---|
